@@ -1793,7 +1793,7 @@ const GROUPS=[
  ['金融関連事業',['株式会社炭平本店']],
  ['生活関連事業',['学校法人平青学園']]
 ];
-const COADDR={'炭平興産株式会社':['381-0025','長野県長野市北長池1667'],'有限会社釜無建材':['399-0214','長野県諏訪郡富士見町落合8007'],'大北建材株式会社':['398-0003','長野県大町市大字社4682'],'共栄生コン株式会社':['389-2233','長野県飯山市大字野坂田1162'],'ケント商事株式会社':['386-1104','長野県上田市福田220-1'],'株式会社石田':['380-0913','長野県長野市川合新田1395'],'株式会社五十鈴':['399-4431','長野県伊那市西春近5836-1'],'有限会社小池興業':['399-3102','長野県下伊那郡高森町吉田412-6'],'炭平ロジスティクス株式会社':['382-0045','長野県須坂市井上927-3'],'有限会社柳町オート（スズキアリーナ千曲）':['387-0016','長野県千曲市大字寂蒔585-2'],'株式会社炭平本店':['381-0025','長野県長野市大字北長池1667'],'学校法人平青学園':['380-0918','長野県長野市アークス1-31']};
+const COADDR={'炭平興産株式会社':['408-0315','山梨県北杜市白州町白須7458番地','白州工場','0551-35-2231'],'有限会社釜無建材':['399-0214','長野県諏訪郡富士見町落合8007'],'大北建材株式会社':['398-0003','長野県大町市大字社4682'],'共栄生コン株式会社':['389-2233','長野県飯山市大字野坂田1162'],'ケント商事株式会社':['386-1104','長野県上田市福田220-1'],'株式会社石田':['381-0025','長野県長野市北長池1667番地','本社','026-221-8589'],'株式会社五十鈴':['399-4431','長野県伊那市西春近5836-1'],'有限会社小池興業':['399-3102','長野県下伊那郡高森町吉田412-6'],'炭平ロジスティクス株式会社':['382-0045','長野県須坂市井上927-3'],'有限会社柳町オート（スズキアリーナ千曲）':['387-0016','長野県千曲市大字寂蒔585-2'],'株式会社炭平本店':['381-0025','長野県長野市大字北長池1667'],'学校法人平青学園':['380-0918','長野県長野市アークス1-31']};
 const SUMIHEI='炭平コーポレーション株式会社';
 /* 並びは支店の並び順ルール（長野→小諸→松本→諏訪→飯田→EP部→管理部）に、公式サイトにある他の拠点を続けた */
 const BRANCHES=[
@@ -1906,7 +1906,7 @@ const Shop=(function(){
   h+=`</div><h3 class="co-hh">私の注文履歴</h3><div class="co-hist">${mine.length?mine.slice().reverse().map(o=>`<div class="co-o"><div class="co-oh"><b>${o.no}</b><span>${yenf(o.sum)}</span></div><div class="note">${o.at}　${escH(o.lines)}<br>${escH(o.who)}　ご注文者：${escH(o.person||'')}${o.den?'　伝票 '+o.den:''}</div><div class="tl-s">${TL.map((t,k)=>`<div class="${(o.fl||[1])[k]?'on':''}"><i></i>${t}</div>`).join('')}</div></div>`).join(''):'<p class="note">まだ注文はありません。</p>'}</div><p class="note">発送の進み具合は、長野銘醸が登録すると、ここに反映されます。</p>`;
   el.innerHTML=h;
  }
- function enterShip(){const b=bill(),br=branchOf(b.dep,b.co),ca=COADDR[b.co];if(b.dest!=='direct'&&!(b.ship||'').trim()){if(br){b.ship=br.n+(br.a?'（〒'+br.z+' '+br.a+'）':'');C.save()}else if(ca){b.ship='本社（〒'+ca[0]+' '+ca[1]+'）';C.save()}}}
+ function enterShip(){const b=bill(),br=branchOf(b.dep,b.co),ca=COADDR[b.co];if(b.dest!=='direct'&&!(b.ship||'').trim()){if(br){b.ship=br.n+(br.a?'（〒'+br.z+' '+br.a+'）':'');C.save()}else if(ca){b.ship=(ca[2]||'本社')+'（〒'+ca[0]+' '+ca[1]+(ca[3]?'　TEL '+ca[3]:'')+'）';C.save()}}}
  function confirm(){
   const c=calc(),b=bill(),d=new Date(),ds=''+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'),S=st(),direct=b.dest==='direct';
   const no=window.NM_PROD?NM.newNo(d):`NM-${ds}-${String(100+S.seq++).padStart(4,'0')}`;
@@ -1940,7 +1940,7 @@ const Shop=(function(){
   labels:TL,
   seedOrders(){if(window.NM_PROD)return[];return[
    {no:'NM-20261030-0012',at:'10/30',lines:'純米吟醸 棚田 ×6',items:[['tanada_gin',6]],sum:12540,fee:0,bottles:6,co:SUMIHEI,dep:'長野支店',who:SUMIHEI+' 長野支店',person:'炭平 花子（例）',phone:'090-0000-0000（例）',email:'sample1@example.co.jp',use:'取引先への贈答',note:'のしをつけてください（例）',dest:'office',ship:'長野支店',fl:[1,1,1],den:'1234-5678-9012',mine:true},
-   {no:'NM-20261102-0003',at:'11/2',lines:'純米 オバステ正宗 ×12',items:[['oba_junmai',12]],sum:15840,fee:0,bottles:12,co:'炭平興産株式会社',dep:'',who:'炭平興産株式会社',person:'山田 一郎（例）',phone:'090-0000-0001（例）',email:'sample2@example.co.jp',use:'社内の行事・会議',note:'',dest:'office',ship:'本社',fl:[1,1,0],den:'1234-4321-0001',mine:false},
+   {no:'NM-20261102-0003',at:'11/2',lines:'純米 オバステ正宗 ×12',items:[['oba_junmai',12]],sum:15840,fee:0,bottles:12,co:'炭平興産株式会社',dep:'',who:'炭平興産株式会社',person:'山田 一郎（例）',phone:'090-0000-0001（例）',email:'sample2@example.co.jp',use:'社内の行事・会議',note:'',dest:'office',ship:'白州工場',fl:[1,1,0],den:'1234-4321-0001',mine:false},
    {no:'NM-20261104-0007',at:'11/4',lines:'特別純米 棚田 ×6、純米大吟醸 棚田 ラグラース ×2',items:[['tanada_tok',6],['lagrace',2]],sum:18480,fee:0,bottles:8,co:SUMIHEI,dep:'松本支店',who:SUMIHEI+' 松本支店',person:'松本 次郎（例）',phone:'090-0000-0002（例）',email:'sample3@example.co.jp',use:'取引先への贈答',note:'',dest:'direct',ship:'',rName:'○○建設 石澤様（例）',rZip:'390-0000',rAddr:'長野県松本市（例）',rTel:'0263-00-0000',fl:[1,0,0],den:'',mine:false},
    {no:'NM-20261105-0011',at:'11/5',lines:'純米辛口 姨捨正宗 ×6',items:[['oba_kara',6]],sum:8790,fee:990,bottles:6,co:'株式会社石田',dep:'',who:'株式会社石田',person:'石田 三郎（例）',phone:'090-0000-0003（例）',email:'sample4@example.co.jp',use:'社内の行事・会議',note:'',dest:'office',ship:'本社',fl:[1,0,0],den:'',mine:false},
    {no:'NM-20261106-0014',at:'11/6',lines:'信州千曲 あんずサイダー ×24',items:[['anzu',24]],sum:8190,fee:990,bottles:24,co:'学校法人平青学園',dep:'',who:'学校法人平青学園',person:'平青 花子（例）',phone:'090-0000-0004（例）',email:'sample5@example.co.jp',use:'その他',note:'',dest:'office',ship:'事務室',fl:[1,0,0],den:'',mine:false}

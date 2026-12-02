@@ -1553,6 +1553,54 @@ function gateDone2(){if(S.age===null){view='banzuke';setView('banzuke')}else gat
  function addNotice(n){const d=new Date();return withTimeout(db.collection('notices').add({type:n.type,t:n.t,b:n.b||'',at:(d.getMonth()+1)+'/'+d.getDate(),ms:Date.now(),by:lower(st.user&&st.user.email)}),20000)}
  function addWish(tags,text){if(!ok)return;const d=new Date();db.collection('wishes').add({tags:(tags||[]).slice(0,20).map(String),text:String(text||'').trim().slice(0,500),at:(d.getMonth()+1)+'/'+d.getDate(),ms:Date.now()}).catch(e=>console.warn('wish',e))}
 
+
+ /* ---- 訪問の記録（自前のFirebaseだけ。個人名・メールは記録しない。管理する人の端末は数えない） ----
+    view=開いた／ping=見ている秒数（15・30・60・120・180・300・600秒で1回ずつ）／buy=「買う」まで進んだ／cart=カートに入れた／conf=注文確認に進んだ／open=お酒を開いた／gacha=ガチャを回した */
+ let vSid='';try{vSid=localStorage.getItem('nm.sid')||'';if(!vSid){vSid=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('nm.sid',vSid)}}catch(e){vSid=Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+ const vVid=vSid+'-'+Date.now().toString(36);
+ const noTrack=()=>{try{return localStorage.getItem('nm.nt')==='1'||/[?&]nt=1/.test(location.search)}catch(e){return false}};
+ const dayKey=d=>{d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+ const sentK={};let active=0,tracking=false;
+ function track(k,sec,once){if(!ok||!tracking||noTrack())return;if(once){if(sentK[k])return;sentK[k]=1}
+  db.collection('visits').add({sid:vSid,vid:vVid,k:k,d:Math.round(sec||0),day:dayKey(),ms:Date.now(),dev:matchMedia('(max-width:760px)').matches?'m':'d',ts:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{})}
+ if(ok){
+  setTimeout(()=>{if(st.admin){try{localStorage.setItem('nm.nt','1')}catch(e){}}if(noTrack()||(st.user&&!st.adminChecked))return;tracking=true;track('view',0,true)},2500);
+  const marks=[15,30,60,120,180,300,600];
+  setInterval(()=>{if(document.visibilityState!=='visible'||!tracking)return;active+=5;if(marks.includes(active))track('ping',active)},5000);
+  document.addEventListener('click',e=>{const t=e.target.closest('button,a');if(!t)return;const d=t.dataset||{};
+   if(d.add||t.closest('.qty')&&t.textContent.trim()==='+')track('cart',active,true);
+   else if(d.coNext==='confirm')track('conf',active,true);
+   else if(d.open)track('open',active,true);
+   else if(t.id==='spin')track('gacha',active,true)},true);
+  if('IntersectionObserver' in window){const iv=setInterval(()=>{const b=document.getElementById('buy');if(!b)return;clearInterval(iv);new IntersectionObserver((en,ob)=>{if(en.some(x=>x.isIntersecting)){track('buy',active,true);ob.disconnect()}},{threshold:.2}).observe(b)},500)}
+ }
+
+ /* ---- 管理画面の「アクセス」タブ（直近14日） ---- */
+ st.acc=null;let accBusy=false;
+ function loadAcc(force){if(accBusy||!st.admin||(st.acc&&!force&&Date.now()-st.acc.at<60000))return;accBusy=true;
+  const since=Date.now()-14*86400000;
+  db.collection('visits').where('ms','>=',since).orderBy('ms','desc').limit(8000).get().then(q=>{st.acc={at:Date.now(),rows:q.docs.map(d=>d.data()),full:q.size>=8000};accBusy=false;paintAcc()}).catch(e=>{accBusy=false;st.acc={at:Date.now(),rows:[],err:String(e&&e.code||e)};paintAcc()})}
+ function accCalc(){const rows=st.acc.rows,V={};rows.forEach(r=>{const v=V[r.vid]||(V[r.vid]={sid:r.sid,day:r.day,dev:r.dev,d:0,k:{}});v.k[r.k]=1;if(r.k==='ping')v.d=Math.max(v.d,r.d||0);if(r.k==='view'){v.day=r.day;v.ms=r.ms}});
+  const days={};const today=new Date();for(let i=0;i<14;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-i);days[dayKey(d)]={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0}}
+  const all={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0,short:0,m:0};
+  Object.values(V).forEach(v=>{if(!v.k.view)return;const D=days[v.day];if(!D)return;[D,all].forEach(x=>{x.v++;x.sids.add(v.sid);x.dw+=v.d;['buy','cart','conf','open','gacha'].forEach(k=>{if(v.k[k])x[k]++})});if(v.d<15)all.short++;if(v.dev==='m')all.m++});
+  orders().forEach(o=>{let t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;if(!t)return;const k=dayKey(t);if(days[k]){days[k].ord++;all.ord++}});
+  return{days,all}}
+ const fmtS=s=>s<60?Math.round(s)+'秒':Math.floor(s/60)+'分'+String(Math.round(s%60)).padStart(2,'0')+'秒';
+ function accHtml(){if(!st.acc)return '<p class="ad-note">読み込んでいます…</p>';
+  if(st.acc.err)return '<p class="ad-note">読み込めませんでした（'+esc(st.acc.err)+'）。公開したばかりのときは、数分後にもう一度押してください。</p><button type="button" class="ad-btn" data-nma="reload">もう一度読み込む</button>';
+  const c=accCalc(),a=c.all,pct=(x,y)=>y?Math.round(x/y*100)+'%':'—';
+  const ks=Object.keys(c.days);
+  let h='<div class="ad-card ad-field"><p class="ad-note" style="margin:0 0 6px">直近14日。管理する人の端末と、テスト注文は数えていません。「訪問」は、ページを開いた回数です（同じ端末が何度開いても、開くたびに1回）。「人数」は端末の数で、スマホとPCの両方で見た人は2人に見えます。滞在時間は、画面を見ている間だけの秒数です。'+(st.acc.full?'（件数が多いため、新しい8,000件までで集計しています）':'')+'</p><button type="button" class="ad-btn s" data-nma="reload">最新にする</button></div>';
+  h+='<h3 class="ad-sec">この14日のようす</h3><div class="ad-o" style="line-height:2">訪問 <b>'+a.v+'回</b>（人数 <b>'+a.sids.size+'人</b>）／平均の滞在 <b>'+(a.v?fmtS(a.dw/a.v):'—')+'</b>／15秒もいない人 <b>'+pct(a.short,a.v)+'</b>／スマホ <b>'+pct(a.m,a.v)+'</b></div>';
+  h+='<h3 class="ad-sec">どこまで進んだか（訪問のうち）</h3><div class="ad-o" style="line-height:2">開いた <b>'+a.v+'</b> → 「買う」の欄まで <b>'+a.buy+'</b>（'+pct(a.buy,a.v)+'）→ カートに入れた <b>'+a.cart+'</b>（'+pct(a.cart,a.v)+'）→ 注文確認へ <b>'+a.conf+'</b>（'+pct(a.conf,a.v)+'）→ 注文 <b>'+a.ord+'件</b>（'+pct(a.ord,a.v)+'）<br><span class="ad-note">お酒を開いた <b>'+a.open+'</b>（'+pct(a.open,a.v)+'）／ガチャを回した <b>'+a.gacha+'</b>（'+pct(a.gacha,a.v)+'）</span></div>';
+  h+='<h3 class="ad-sec">日ごと</h3><div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13.5px;min-width:520px"><tr style="text-align:right;border-bottom:2px solid var(--line)"><th style="text-align:left;padding:4px">日</th><th>訪問</th><th>人数</th><th>平均滞在</th><th>カート</th><th>注文確認</th><th>注文</th></tr>'
+   +ks.map(k=>{const d=c.days[k];return '<tr style="text-align:right;border-bottom:1px solid var(--line)"><td style="text-align:left;padding:4px">'+k.slice(5).replace('-','/')+'</td><td>'+d.v+'</td><td>'+d.sids.size+'</td><td>'+(d.v?fmtS(d.dw/d.v):'—')+'</td><td>'+d.cart+'</td><td>'+d.conf+'</td><td>'+d.ord+'</td></tr>'}).join('')+'</table></div>';
+  return h}
+ function paintAcc(){const el=document.getElementById('nmAcc');if(el)el.innerHTML=accHtml()}
+ function accessHtml(){loadAcc(false);return '<div id="nmAcc">'+accHtml()+'</div>'}
+ document.addEventListener('click',e=>{const t=e.target.closest('[data-nma]');if(!t)return;st.acc=null;paintAcc();loadAcc(true)});
+
  /* ---- ログイン画面（管理画面の中に出す） ---- */
  let loginDone=null;
  const CSS='.nmL{max-width:440px;margin:40px auto;background:#fff;color:#2b2622;border-radius:16px;padding:22px 22px 18px;font:500 15px/1.8 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic",sans-serif}.nmL h2{font-size:20px;margin:0 0 6px}.nmL label{display:block;font-weight:700;margin-top:12px}.nmL input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:2px solid #d9cfc2;border-radius:10px;margin-top:4px}.nmL .b{display:block;width:100%;margin-top:16px;padding:12px;border:0;border-radius:12px;background:#b9543c;color:#fff;font:inherit;font-weight:700;font-size:16px;cursor:pointer}.nmL .s{background:#fff;color:#33507a;border:2px solid #33507a}.nmL .l{background:none;border:0;color:#33507a;text-decoration:underline;font:inherit;cursor:pointer;padding:6px 0}.nmL .m{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fbe3e1;color:#8a1f14}.nmL .m.ok{background:#e3f1e7;color:#245236}.nmL .n{color:#76695f;font-size:13.5px}';
@@ -1614,7 +1662,7 @@ function gateDone2(){if(S.age===null){view='banzuke';setView('banzuke')}else gat
    const next=st.admins.filter(x=>x!==em);db.collection('config').doc('admins').update({emails:next}).then(()=>{st.admins=next;fire('change')}).catch(()=>{if(out)out.textContent='外せませんでした。もう一度押してください'});}
  });
 
- window.NM={ok,newNo,placeOrder,orderError,refreshMine,sales,fixState,orders,update,saveStock,addNotice,addWish,showLogin,whoHtml,memberHtml,
+ window.NM={ok,accessHtml,newNo,placeOrder,orderError,refreshMine,sales,fixState,orders,update,saveStock,addNotice,addWish,showLogin,whoHtml,memberHtml,
   stock:()=>st.stock,notices:()=>st.notices,wishes:()=>st.wishes,isAdmin:()=>!!(st.user&&st.user.emailVerified&&st.admin),
   on:(k,f)=>{hooks[k].push(f)}};
 })();
@@ -2318,12 +2366,12 @@ details.ad-more summary{cursor:pointer;color:var(--navy);font-weight:700;padding
  let aSeen='',leaving=false;
  function renderAdmin(msg){if(window.NM_PROD&&!NM.isAdmin()){NM.showLogin(aP,()=>renderAdmin());return}const role=window.NM_PROD?'長野銘醸':ld(K.role,'長野銘醸'),T=tasks();if(window.NM_PROD)wishes=NM.wishes();
   let tab=ld(KA.tab,null);if(!tab)tab=role==='長野銘醸'?'todo':'bi';
-  const TABS=[['todo','やること',T.n],['bi','数字で見る',0],['list','注文をさがす',0],['stock','在庫',0],['notice','お知らせを出す',0]].concat(window.NM_PROD?[['member','管理する人',0]]:[]);
+  const TABS=[['todo','やること',T.n],['bi','数字で見る',0],['list','注文をさがす',0],['stock','在庫',0],['notice','お知らせを出す',0]].concat(window.NM_PROD?[['member','管理する人',0],['access','アクセス',0]]:[]);
   const keepY=aP.scrollTop;
   aP.innerHTML='<div class="ad"><div class="ad-top"><div class="ad-h"><b>注文の管理</b><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+(window.NM_PROD?NM.whoHtml():'<span class="ad-role" role="group" aria-label="見る立場（デモ）">'+['長野銘醸','炭平HD・玉木'].map(r=>'<button type="button" data-role="'+r+'" aria-pressed="'+(r===role)+'">'+r+'</button>').join('')+'</span>')+'<a class="ad-x" href="guide.html" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">使い方 ↗</a><button type="button" class="ad-x" data-x="close">閉じる</button></span></div>'
    +(window.NM_PROD?'':'<div class="ad-demo">試作です。操作はこの端末にだけ保存され、ご注文者名に「（例）」が付いたものは見本です。本番はログインした人だけが見られ、注文のたびに '+esc(NOTIFY_TO)+' へメールが届きます。'+(role==='長野銘醸'?'':'<b>この立場は見るだけです。</b>')+'</div>')
    +'<div class="ad-save" id="adSave"><span id="adSaveT" aria-live="polite">'+saveLine()+'</span><button type="button" class="rf" data-x="refresh">↻ 最新の状態にする</button></div>'+(leaving?'<div class="ad-leave">在庫の変更をまだ保存していません。<div class="ad-act"><button type="button" class="ad-btn ok" data-x="stocksave" data-then="close">保存して閉じる</button><button type="button" class="ad-btn s" data-x="discardclose">保存せずに閉じる</button><button type="button" class="ad-btn s" data-x="stay">もどる</button></div></div>':'')+'<nav class="ad-tabs" role="tablist" aria-label="管理画面のメニュー">'+TABS.map(t=>'<button type="button" role="tab" data-tab="'+t[0]+'" aria-selected="'+(t[0]===tab)+'">'+t[1]+(t[2]?'<i>'+t[2]+'</i>':'')+'</button>').join('')+'</nav></div>'
-   +'<div class="ad-body">'+(tab==='todo'?vTodo():tab==='bi'?vBI():tab==='list'?vList():tab==='stock'?vStock():tab==='member'?NM.memberHtml():vNotice(msg))+'</div></div>';
+   +'<div class="ad-body">'+(tab==='todo'?vTodo():tab==='bi'?vBI():tab==='list'?vList():tab==='stock'?vStock():tab==='member'?NM.memberHtml():tab==='access'?NM.accessHtml():vNotice(msg))+'</div></div>';
   aP.scrollTop=msg==='keep'?keepY:aP.scrollTop;badgeAdm()}
  function orderBy(no){return Shop.orders().find(o=>o.no===no)}
  function denVal(no){const i=aP.querySelector('input[data-den="'+(window.CSS&&CSS.escape?CSS.escape(no):no)+'"]');return i?i.value.trim():''}

@@ -1561,18 +1561,36 @@ function gateDone2(){if(S.age===null){view='banzuke';setView('banzuke')}else gat
  const noTrack=()=>{try{return localStorage.getItem('nm.nt')==='1'||/[?&]nt=1/.test(location.search)}catch(e){return false}};
  const dayKey=d=>{d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
  const sentK={};let active=0,tracking=false;
- function track(k,sec,once){if(!ok||!tracking||noTrack())return;if(once){if(sentK[k])return;sentK[k]=1}
-  db.collection('visits').add({sid:vSid,vid:vVid,k:k,d:Math.round(sec||0),day:dayKey(),ms:Date.now(),dev:matchMedia('(max-width:760px)').matches?'m':'d',ts:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{})}
+ function track(k,sec,once,x){if(!ok||!tracking||noTrack())return;const key=k+':'+(x||'');if(once){if(sentK[key])return;sentK[key]=1}
+  const o={sid:vSid,vid:vVid,k:k,d:Math.round(sec||0),day:dayKey(),ms:Date.now(),dev:matchMedia('(max-width:760px)').matches?'m':'d',ts:firebase.firestore.FieldValue.serverTimestamp()};if(x)o.x=String(x).slice(0,80);db.collection('visits').add(o).catch(()=>{})}
  if(ok){
   setTimeout(()=>{if(st.admin){try{localStorage.setItem('nm.nt','1')}catch(e){}}if(noTrack()||(st.user&&!st.adminChecked))return;tracking=true;track('view',0,true)},2500);
   const marks=[15,30,60,120,180,300,600];
-  setInterval(()=>{if(document.visibilityState!=='visible'||!tracking)return;active+=5;if(marks.includes(active))track('ping',active)},5000);
+  setInterval(()=>{if(document.visibilityState!=='visible'||!tracking)return;active+=5;if(marks.includes(active)){track('ping',active);stuck()}},5000);
   document.addEventListener('click',e=>{const t=e.target.closest('button,a');if(!t)return;const d=t.dataset||{};
    if(d.add||t.closest('.qty')&&t.textContent.trim()==='+')track('cart',active,true);
    else if(d.coNext==='confirm')track('conf',active,true);
    else if(d.open)track('open',active,true);
    else if(t.id==='spin')track('gacha',active,true)},true);
   if('IntersectionObserver' in window){const iv=setInterval(()=>{const b=document.getElementById('buy');if(!b)return;clearInterval(iv);new IntersectionObserver((en,ob)=>{if(en.some(x=>x.isIntersecting)){track('buy',active,true);ob.disconnect()}},{threshold:.2}).observe(b)},500)}
+  /* ---- 注文の画面で、どこまで進み、何が足りなくて止まったか ---- */
+  const curStep=()=>{const b=document.querySelector('#co .steps button.on');return b?+b.dataset.coStep:-1};
+  const $i=id=>document.getElementById(id),val=id=>(($i(id)&&$i(id).value)||'').trim();
+  const rad=nm=>document.querySelector('input[name='+nm+']:checked');
+  function lacking(){const s=curStep(),M=[],n=document.querySelector('[data-co-next]');if(s<0||!n||!n.disabled)return null;
+   if(s===0)M.push('カートが空');
+   if(s===1){if(!val('coCo'))M.push('所属会社');if($i('coDep')&&!val('coDep'))M.push('拠点');if(!val('coPerson'))M.push('お名前');if(!/^[0-9０-９+\-()\s]{9,}$/.test(val('coPhone')))M.push('電話');if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val('coEmail')))M.push('メール');if(!rad('co_use'))M.push('用途')}
+   if(s===2){if(!rad('co_noshi'))M.push('のし');else if(rad('co_noshi').value==='要る'){if(!rad('co_omoteU'))M.push('表書きの有無');else if(rad('co_omoteU').value==='あり'&&!val('coOmote'))M.push('表書き');else if(rad('co_omoteU').value==='あり'&&!rad('co_naire'))M.push('名入れの有無');else if(rad('co_naire')&&rad('co_naire').value==='あり'&&!val('coNaName'))M.push('名入れ名')}
+    if(document.querySelector('input[name=co_wrap]')&&!rad('co_wrap'))M.push('包装');if($i('co')&&/化粧箱の数が/.test($i('co').innerText))M.push('箱の数が多い')}
+   if(s===3){const d=rad('co_dest');if(d&&d.value==='direct'){[['coRName','送り先名'],['coRZip','郵便番号'],['coRAddr','住所'],['coRTel','送り先電話']].forEach(([i,t])=>{if(!val(i))M.push(t)})}else if(!val('coShip'))M.push('お届け先');if(!M.length)M.push('発送できない地域')}
+   return M.length?(s+1)+'画面:'+M.join('/'):null}
+  function stuck(){const x=lacking();if(x)track('stuck',active,true,x)}
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')stuck()});
+  addEventListener('pagehide',stuck);
+  let lastS=-9;
+  new MutationObserver(()=>{const s=curStep();if(s>=0&&s!==lastS){if(lastS>=0&&s<lastS)track('back',active,true,(lastS+1)+'→'+(s+1));lastS=s;track('st',active,true,String(s+1))}
+   const m=$i('nmOrderMsg');if(m){const t=(m.textContent||'').trim();if(t&&!/^送信しています/.test(t))track('err',active,true,t.slice(0,70))}}).observe(document.body,{childList:true,subtree:true});
+  document.addEventListener('click',e=>{if(e.target.closest('#gateN'))track('age',active,true,'no')},true);
  }
 
  /* ---- 管理画面の「アクセス」タブ（直近14日） ---- */
@@ -1581,11 +1599,11 @@ function gateDone2(){if(S.age===null){view='banzuke';setView('banzuke')}else gat
   const since=Date.now()-14*86400000;
   db.collection('visits').where('ms','>=',since).orderBy('ms','desc').limit(8000).get().then(q=>{st.acc={at:Date.now(),rows:q.docs.map(d=>d.data()),full:q.size>=8000};accBusy=false;paintAcc()}).catch(e=>{accBusy=false;st.acc={at:Date.now(),rows:[],err:String(e&&e.code||e)};paintAcc()})}
  function accCalc(){const rows=st.acc.rows,V={};rows.forEach(r=>{const v=V[r.vid]||(V[r.vid]={sid:r.sid,day:r.day,dev:r.dev,d:0,k:{}});v.k[r.k]=1;if(r.k==='ping')v.d=Math.max(v.d,r.d||0);if(r.k==='view'){v.day=r.day;v.ms=r.ms}});
-  const first=Object.values(V).filter(v=>v.k.view).map(v=>v.day).sort()[0]||'';const days={};const today=new Date();for(let i=0;i<14;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-i);days[dayKey(d)]={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0}}
+  const first=Object.values(V).filter(v=>v.k.view).map(v=>v.day).sort()[0]||'';const P={st:{},stuck:{},err:{},back:{},age:new Set()};rows.forEach(r=>{if(!r.x&&r.k!=='age')return;if(r.k==='age'){P.age.add(r.vid);return}const o=P[r.k];if(!o)return;(o[r.x]||(o[r.x]=new Set())).add(r.vid)});const days={};const today=new Date();for(let i=0;i<14;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-i);days[dayKey(d)]={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0}}
   const all={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0,short:0,m:0};
   Object.values(V).forEach(v=>{if(!v.k.view)return;const D=days[v.day];if(!D)return;[D,all].forEach(x=>{x.v++;x.sids.add(v.sid);x.dw+=v.d;['buy','cart','conf','open','gacha'].forEach(k=>{if(v.k[k])x[k]++})});if(v.d<15)all.short++;if(v.dev==='m')all.m++});
   orders().forEach(o=>{let t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;if(!t)return;const k=dayKey(t);if(days[k]){days[k].ord++;if(first&&k>=first)all.ord++}});
-  return{days,all}}
+  return{days,all,P}}
  const fmtS=s=>s<60?Math.round(s)+'秒':Math.floor(s/60)+'分'+String(Math.round(s%60)).padStart(2,'0')+'秒';
  function accHtml(){if(!st.acc)return '<p class="ad-note">読み込んでいます…</p>';
   if(st.acc.err)return '<p class="ad-note">読み込めませんでした（'+esc(st.acc.err)+'）。公開したばかりのときは、数分後にもう一度押してください。</p><button type="button" class="ad-btn" data-nma="reload">もう一度読み込む</button>';
@@ -1596,6 +1614,13 @@ function gateDone2(){if(S.age===null){view='banzuke';setView('banzuke')}else gat
   h+='<h3 class="ad-sec">どこまで進んだか（訪問のうち）</h3><div class="ad-o" style="line-height:2">開いた <b>'+a.v+'</b> → 「買う」の欄まで <b>'+a.buy+'</b>（'+pct(a.buy,a.v)+'）→ カートに入れた <b>'+a.cart+'</b>（'+pct(a.cart,a.v)+'）→ 注文確認へ <b>'+a.conf+'</b>（'+pct(a.conf,a.v)+'）→ 注文 <b>'+a.ord+'件</b>（'+pct(a.ord,a.v)+'）<br><span class="ad-note">お酒を開いた <b>'+a.open+'</b>（'+pct(a.open,a.v)+'）／ガチャを回した <b>'+a.gacha+'</b>（'+pct(a.gacha,a.v)+'）</span></div>';
   h+='<h3 class="ad-sec">日ごと</h3><div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13.5px;min-width:520px"><tr style="text-align:right;border-bottom:2px solid var(--line)"><th style="text-align:left;padding:4px">日</th><th>訪問</th><th>人数</th><th>平均滞在</th><th>カート</th><th>注文確認</th><th>注文</th></tr>'
    +ks.map(k=>{const d=c.days[k];return '<tr style="text-align:right;border-bottom:1px solid var(--line)"><td style="text-align:left;padding:4px">'+k.slice(5).replace('-','/')+'</td><td>'+d.v+'</td><td>'+d.sids.size+'</td><td>'+(d.v?fmtS(d.dw/d.v):'—')+'</td><td>'+d.cart+'</td><td>'+d.conf+'</td><td>'+d.ord+'</td></tr>'}).join('')+'</table></div>';
+  const SN={1:'お酒・本数',2:'ご注文者',3:'箱・袋・補足',4:'お届け・確定'},P=c.P,cnt=o=>o?o.size:0;
+  const top=(o,f)=>Object.keys(o).map(k=>[k,o[k].size]).sort((x,y)=>y[1]-x[1]).slice(0,15).map(([k,n])=>'<div class="ad-o" style="display:flex;justify-content:space-between;gap:10px"><span>'+f(k)+'</span><b>'+n+'人</b></div>').join('')||'<p class="ad-note">まだありません</p>';
+  h+='<h3 class="ad-sec">注文の画面を、どこまで進んだか（訪問のうち）</h3><div class="ad-o" style="line-height:2">'+[1,2,3,4].map(i=>SN[i]+' <b>'+cnt(P.st[i])+'</b>').join(' → ')+' → 確定を押した <b>'+a.conf+'</b></div>';
+  h+='<h3 class="ad-sec">足りなくて止まったところ（次へが押せないまま、閉じた・止まっていた）</h3>'+top(P.stuck,k=>{const q=k.split(':');return esc(SN[parseInt(q[0],10)]||q[0])+'の画面で、未入力・未選択：<b>'+esc((q[1]||'').split('/').join('、'))+'</b>'});
+  h+='<h3 class="ad-sec">画面から戻った</h3>'+top(P.back,k=>esc(k.split('→').map(n=>SN[n]||n).join(' から ')+' へ戻った'));
+  h+='<h3 class="ad-sec">出たエラー・注意の表示</h3>'+top(P.err,k=>esc(k));
+  h+='<p class="ad-note" style="margin-top:8px">年齢確認で「いいえ」を押した訪問：<b>'+cnt(P.age)+'</b></p>';
   return h}
  function paintAcc(){const el=document.getElementById('nmAcc');if(el)el.innerHTML=accHtml()}
  function accessHtml(){loadAcc(false);return '<div id="nmAcc">'+accHtml()+'</div>'}

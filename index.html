@@ -1581,17 +1581,17 @@ function gateDone2(){if(S.age===null){view='banzuke';setView('banzuke')}else gat
   const since=Date.now()-14*86400000;
   db.collection('visits').where('ms','>=',since).orderBy('ms','desc').limit(8000).get().then(q=>{st.acc={at:Date.now(),rows:q.docs.map(d=>d.data()),full:q.size>=8000};accBusy=false;paintAcc()}).catch(e=>{accBusy=false;st.acc={at:Date.now(),rows:[],err:String(e&&e.code||e)};paintAcc()})}
  function accCalc(){const rows=st.acc.rows,V={};rows.forEach(r=>{const v=V[r.vid]||(V[r.vid]={sid:r.sid,day:r.day,dev:r.dev,d:0,k:{}});v.k[r.k]=1;if(r.k==='ping')v.d=Math.max(v.d,r.d||0);if(r.k==='view'){v.day=r.day;v.ms=r.ms}});
-  const days={};const today=new Date();for(let i=0;i<14;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-i);days[dayKey(d)]={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0}}
+  const first=Object.values(V).filter(v=>v.k.view).map(v=>v.day).sort()[0]||'';const days={};const today=new Date();for(let i=0;i<14;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-i);days[dayKey(d)]={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0}}
   const all={v:0,sids:new Set(),dw:0,buy:0,cart:0,conf:0,open:0,gacha:0,ord:0,short:0,m:0};
   Object.values(V).forEach(v=>{if(!v.k.view)return;const D=days[v.day];if(!D)return;[D,all].forEach(x=>{x.v++;x.sids.add(v.sid);x.dw+=v.d;['buy','cart','conf','open','gacha'].forEach(k=>{if(v.k[k])x[k]++})});if(v.d<15)all.short++;if(v.dev==='m')all.m++});
-  orders().forEach(o=>{let t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;if(!t)return;const k=dayKey(t);if(days[k]){days[k].ord++;all.ord++}});
+  orders().forEach(o=>{let t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;if(!t)return;const k=dayKey(t);if(days[k]){days[k].ord++;if(first&&k>=first)all.ord++}});
   return{days,all}}
  const fmtS=s=>s<60?Math.round(s)+'秒':Math.floor(s/60)+'分'+String(Math.round(s%60)).padStart(2,'0')+'秒';
  function accHtml(){if(!st.acc)return '<p class="ad-note">読み込んでいます…</p>';
   if(st.acc.err)return '<p class="ad-note">読み込めませんでした（'+esc(st.acc.err)+'）。公開したばかりのときは、数分後にもう一度押してください。</p><button type="button" class="ad-btn" data-nma="reload">もう一度読み込む</button>';
   const c=accCalc(),a=c.all,pct=(x,y)=>y?Math.round(x/y*100)+'%':'—';
   const ks=Object.keys(c.days);
-  let h='<div class="ad-card ad-field"><p class="ad-note" style="margin:0 0 6px">直近14日。管理する人の端末と、テスト注文は数えていません。「訪問」は、ページを開いた回数です（同じ端末が何度開いても、開くたびに1回）。「人数」は端末の数で、スマホとPCの両方で見た人は2人に見えます。滞在時間は、画面を見ている間だけの秒数です。'+(st.acc.full?'（件数が多いため、新しい8,000件までで集計しています）':'')+'</p><button type="button" class="ad-btn s" data-nma="reload">最新にする</button></div>';
+  let h='<div class="ad-card ad-field"><p class="ad-note" style="margin:0 0 6px">直近14日。記録を始めたのは12/2からなので、それより前の注文は、日ごとの表にだけ出して、下の「どこまで進んだか」には入れていません。管理する人の端末と、テスト注文は数えていません。「訪問」は、ページを開いた回数です（同じ端末が何度開いても、開くたびに1回）。「人数」は端末の数で、スマホとPCの両方で見た人は2人に見えます。滞在時間は、画面を見ている間だけの秒数です。'+(st.acc.full?'（件数が多いため、新しい8,000件までで集計しています）':'')+'</p><button type="button" class="ad-btn s" data-nma="reload">最新にする</button></div>';
   h+='<h3 class="ad-sec">この14日のようす</h3><div class="ad-o" style="line-height:2">訪問 <b>'+a.v+'回</b>（人数 <b>'+a.sids.size+'人</b>）／平均の滞在 <b>'+(a.v?fmtS(a.dw/a.v):'—')+'</b>／15秒もいない人 <b>'+pct(a.short,a.v)+'</b>／スマホ <b>'+pct(a.m,a.v)+'</b></div>';
   h+='<h3 class="ad-sec">どこまで進んだか（訪問のうち）</h3><div class="ad-o" style="line-height:2">開いた <b>'+a.v+'</b> → 「買う」の欄まで <b>'+a.buy+'</b>（'+pct(a.buy,a.v)+'）→ カートに入れた <b>'+a.cart+'</b>（'+pct(a.cart,a.v)+'）→ 注文確認へ <b>'+a.conf+'</b>（'+pct(a.conf,a.v)+'）→ 注文 <b>'+a.ord+'件</b>（'+pct(a.ord,a.v)+'）<br><span class="ad-note">お酒を開いた <b>'+a.open+'</b>（'+pct(a.open,a.v)+'）／ガチャを回した <b>'+a.gacha+'</b>（'+pct(a.gacha,a.v)+'）</span></div>';
   h+='<h3 class="ad-sec">日ごと</h3><div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13.5px;min-width:520px"><tr style="text-align:right;border-bottom:2px solid var(--line)"><th style="text-align:left;padding:4px">日</th><th>訪問</th><th>人数</th><th>平均滞在</th><th>カート</th><th>注文確認</th><th>注文</th></tr>'
